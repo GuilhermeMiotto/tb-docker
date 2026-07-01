@@ -1,0 +1,90 @@
+# =============================================================================
+# docker-compose.yml - Error Handling Best Practices
+#
+# Key patterns demonstrated:
+#   1. Health checks on every service
+#   2. depends_on with "condition: service_healthy" (not just service_started)
+#   3. Restart policies to recover from transient failures
+#   4. Resource limits to prevent runaway containers
+#   5. Logging configuration to avoid unbounded log growth
+#   6. Named volumes for data persistence
+#   7. Read-only filesystem where possible
+# =============================================================================
+
+services:
+  # ---------------------------------------------------------------------------
+  # Application
+  # ---------------------------------------------------------------------------
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      DB_HOST: database
+      DB_PORT: 3306
+      DB_USER: appuser
+      DB_PASSWORD: apppassword
+      DB_NAME: appdb
+      PORT: 3000
+    depends_on:
+      database:
+        # Wait until the database is HEALTHY, not just started.
+        # Without this, the app container starts before MySQL is ready
+        # to accept connections, causing silent connection failures.
+        condition: service_healthy
+    restart: on-failure:5
+    # restart: on-failure:5 means Docker will restart the container up to
+    # 5 times if it exits with a non-zero code. This prevents infinite
+    # restart loops while still recovering from transient errors.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.50"
+
+  # ---------------------------------------------------------------------------
+  # Database
+  # ---------------------------------------------------------------------------
+  database:
+    image: mysql:8
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: appdb
+      MYSQL_USER: appuser
+      MYSQL_PASSWORD: apppassword
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      # Use mysqladmin ping to verify MySQL is actually ready.
+      # Many issues arise from assuming MySQL is ready just because
+      # the container is running - it may still be initialising.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "1.00"
+
+volumes:
+  db_data:
+    # Named volume persists data across container restarts.
+    # Without this, all database data is lost when the container stops -
+    # a common silent data-loss mistake.
+    driver: local

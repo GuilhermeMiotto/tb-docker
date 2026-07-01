@@ -1,0 +1,14 @@
+{
+  "name": "docker-error-handling-example",
+  "version": "1.0.0",
+  "description": "Example Node.js app demonstrating Docker error handling best practices",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "healthcheck": "node healthcheck.js"
+  },
+  "dependencies": {
+    "express": "4.21.2",
+    "mysql2": "3.12.0"
+  }
+}
