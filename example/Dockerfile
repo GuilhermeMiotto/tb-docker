@@ -20,9 +20,10 @@ WORKDIR /app
 # Copy only package files first (layer caching optimisation)
 COPY app/package.json app/package-lock.json* ./
 
-# Use set -e (implicit in RUN) and combine commands so a failure in any
-# step stops the build immediately rather than continuing silently.
-RUN npm ci --omit=dev 2>&1 || { echo "ERROR: npm ci failed"; exit 1; }
+# Install production dependencies only.
+# The || block ensures a clear error message if installation fails,
+# rather than continuing silently with missing dependencies.
+RUN npm install --omit=dev 2>&1 || { echo "ERROR: npm install failed"; exit 1; }
 
 # ---------------------------------------------------------------------------
 # Stage 2: Production image
