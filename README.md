@@ -62,10 +62,12 @@ services:
   database:
     image: mysql:8
     environment:
-      MYSQL_ROOT_PASSWORD: senha123
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
 ```
 
 Nesse exemplo, temos uma aplicação e um banco de dados sendo executados juntos.
+
+> **Importante:** Nunca coloque senhas ou chaves diretamente no `docker-compose.yml`. Utilize variáveis de ambiente referenciadas a partir de um arquivo `.env` (que deve ser adicionado ao `.gitignore`) ou de um gerenciador de segredos.
 
 ## Exemplo Prático
 
@@ -78,6 +80,17 @@ Após isso, os containers são criados e iniciados automaticamente. Também são
 Na prática, um único comando consegue subir toda a infraestrutura necessária para o funcionamento do projeto. Isso facilita muito o trabalho das equipes de desenvolvimento, pois todos utilizam exatamente o mesmo ambiente, reduzindo problemas de compatibilidade e configuração.
 
 Atualmente, Docker e Docker Compose são ferramentas amplamente utilizadas no desenvolvimento de software, principalmente em aplicações web, microsserviços, integração contínua (CI/CD) e ambientes de testes. Elas ajudam a aumentar a produtividade, simplificar a implantação de aplicações e garantir maior consistência entre os diferentes ambientes de desenvolvimento, homologação e produção.
+
+## Boas Práticas de Segurança
+
+Ao trabalhar com Docker em projetos reais, considere as seguintes práticas:
+
+1. **Não versione segredos** — Mantenha senhas, tokens e chaves de API em um arquivo `.env` listado no `.gitignore`, ou utilize um gerenciador de segredos (Vault, AWS Secrets Manager, etc.).
+2. **Use imagens oficiais e com tags fixas** — Evite `latest`; prefira tags específicas (ex.: `node:20.11-alpine`) para garantir reprodutibilidade e reduzir a superfície de ataque.
+3. **Execute containers como usuário não-root** — Adicione `USER <nome>` no Dockerfile após instalar dependências.
+4. **Limite recursos** — Use `mem_limit`, `cpus` e `read_only: true` no Compose para restringir o que cada container pode consumir.
+5. **Atualize dependências regularmente** — Imagens base podem conter vulnerabilidades conhecidas; utilize ferramentas como `docker scout` ou Trivy para escaneá-las.
+6. **Não exponha portas desnecessárias** — Mapeie apenas as portas estritamente necessárias para o host.
 
 ## Referências
 
