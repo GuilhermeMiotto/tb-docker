@@ -1,86 +1,108 @@
-# Docker e Docker Compose
+# TB Docker
 
-## O que é Docker?
+Multi-service Docker application with shared utilities demonstrating Docker and Docker Compose best practices.
 
-Docker é uma plataforma que permite criar, distribuir e executar aplicações dentro de containers. Um container é um ambiente isolado que contém tudo o que uma aplicação precisa para funcionar, incluindo bibliotecas, dependências, configurações e arquivos necessários.
+## Architecture
 
-Antes do Docker, era muito comum encontrar problemas em que uma aplicação funcionava corretamente no computador do desenvolvedor, mas apresentava erros ao ser executada em outro ambiente. Esse problema ficou conhecido pela frase "funciona na minha máquina". O Docker ajuda a resolver essa situação porque garante que a aplicação seja executada da mesma forma em qualquer ambiente que possua o Docker instalado.
-
-Os containers são mais leves do que máquinas virtuais, pois compartilham o mesmo sistema operacional do host, consumindo menos recursos e iniciando muito mais rapidamente.
-
-## Imagem vs Container
-
-Embora sejam conceitos relacionados, imagem e container não são a mesma coisa.
-
-A imagem (Image) é um modelo pronto que contém tudo o que a aplicação precisa para ser executada. Ela pode ser comparada a uma receita de bolo, que descreve todos os ingredientes e passos necessários.
-
-Já o container é a execução prática dessa imagem. Utilizando a mesma analogia, o container seria o bolo já pronto. A partir de uma única imagem, é possível criar diversos containers independentes.
-
-As imagens normalmente são armazenadas em repositórios como o Docker Hub, permitindo que sejam compartilhadas entre desenvolvedores e equipes.
-
-## O que é um Dockerfile?
-
-O Dockerfile é um arquivo de configuração utilizado para criar imagens Docker de forma automatizada. Nele são definidas todas as instruções necessárias para montar o ambiente da aplicação.
-
-Por meio do Dockerfile, podemos especificar a imagem base, copiar arquivos do projeto, instalar dependências, configurar variáveis de ambiente e definir o comando que será executado quando o container iniciar.
-
-Exemplo simples de Dockerfile:
-
-```dockerfile
-FROM node:20
-
-WORKDIR /app
-
-COPY . .
-
-RUN npm install
-
-CMD ["npm", "start"]
+```
+tb-docker/
+├── shared/scripts/          # Reusable scripts shared by all services
+│   ├── entrypoint.sh        # Env validation + dependency waiting
+│   ├── healthcheck.sh       # Generic HTTP healthcheck
+│   └── wait-for-it.sh       # TCP port readiness check
+├── services/
+│   ├── backend/             # Node.js REST API (Express + MySQL + Redis)
+│   └── frontend/            # Node.js web UI (Express, SSR)
+├── infra/
+│   └── init.sql             # Database seed
+├── docker-compose.yml       # Service orchestration
+├── Makefile                 # Common commands
+└── .env.example             # Environment template
 ```
 
-Nesse exemplo, estamos utilizando uma imagem do Node.js, copiando os arquivos do projeto, instalando as dependências e iniciando a aplicação.
+## Shared Utilities
 
-## O que é Docker Compose?
+All services reuse the same scripts from `shared/scripts/` to eliminate duplication:
 
-Docker Compose é uma ferramenta utilizada para definir e gerenciar aplicações compostas por múltiplos containers.
+| Script | Purpose | Used by |
+|---|---|---|
+| `entrypoint.sh` | Validates `REQUIRED_VARS`, waits for `WAIT_HOSTS` via TCP, then runs `CMD` | backend, frontend |
+| `healthcheck.sh` | `wget` against `HEALTHCHECK_PORT` + `HEALTHCHECK_PATH` | backend, frontend |
+| `wait-for-it.sh` | Blocks until a `host:port` is reachable or times out | entrypoint.sh |
 
-Em muitos projetos modernos, não existe apenas uma aplicação. É comum haver um backend, um banco de dados, um cache e outros serviços funcionando juntos. Configurar e iniciar cada container manualmente pode ser trabalhoso.
+Both Dockerfiles share the same multi-stage pattern: **base** (Alpine + packages + scripts) -> **deps** (npm ci) -> **production** (copy deps + source).
 
-O Docker Compose resolve esse problema permitindo que toda a infraestrutura seja definida em um único arquivo chamado `docker-compose.yml`. Dessa forma, todos os serviços podem ser iniciados com apenas um comando.
+## Quick Start
 
-Além de simplificar a configuração, o Docker Compose facilita a comunicação entre containers e torna o ambiente de desenvolvimento mais organizado e reproduzível.
-
-Exemplo básico:
-
-```yaml
-services:
-  app:
-    build: .
-    ports:
-      - "3000:3000"
-
-  database:
-    image: mysql:8
-    environment:
-      MYSQL_ROOT_PASSWORD: senha123
+```bash
+cp .env.example .env    # optional: edit defaults
+make up                 # build & start all services
+make health             # verify everything is running
 ```
 
-Nesse exemplo, temos uma aplicação e um banco de dados sendo executados juntos.
+- Frontend: http://localhost:3000
+- Backend API: http://localhost:3001
+- Health check: http://localhost:3001/health
 
-## Exemplo Prático
+## Services
 
-Quando executamos o comando `docker compose up`, o Docker Compose lê o arquivo `docker-compose.yml` e identifica todos os serviços definidos.
+| Service | Port | Description |
+|---|---|---|
+| **frontend** | 3000 | Web UI - lists and creates items |
+| **backend** | 3001 | REST API - CRUD for items with Redis caching |
+| **database** | 3306 | MySQL 8 - persistent data storage |
+| **redis** | 6379 | Redis 7 - response caching |
 
-Em seguida, ele verifica se as imagens necessárias já existem localmente. Caso não existam, realiza o download ou cria as imagens utilizando os Dockerfiles configurados.
+## API Endpoints
 
-Após isso, os containers são criados e iniciados automaticamente. Também são configuradas as redes de comunicação, portas, volumes e variáveis de ambiente definidas no arquivo.
+```
+GET  /health       # Service health + dependency status
+GET  /api/items    # List all items (cached)
+POST /api/items    # Create item  { "name": "..." }
+```
 
-Na prática, um único comando consegue subir toda a infraestrutura necessária para o funcionamento do projeto. Isso facilita muito o trabalho das equipes de desenvolvimento, pois todos utilizam exatamente o mesmo ambiente, reduzindo problemas de compatibilidade e configuração.
+## Make Targets
 
-Atualmente, Docker e Docker Compose são ferramentas amplamente utilizadas no desenvolvimento de software, principalmente em aplicações web, microsserviços, integração contínua (CI/CD) e ambientes de testes. Elas ajudam a aumentar a produtividade, simplificar a implantação de aplicações e garantir maior consistência entre os diferentes ambientes de desenvolvimento, homologação e produção.
+```
+make up        Start all services
+make down      Stop all services
+make build     Rebuild without cache
+make logs      Tail logs
+make restart   Restart services
+make clean     Stop + remove volumes
+make health    Check health endpoints
+make help      Show all targets
+```
 
-## Referências
+## Environment Variables
 
-* Documentação Oficial do Docker: https://docs.docker.com/
+| Variable | Default | Description |
+|---|---|---|
+| `DB_PASSWORD` | `secret` | MySQL root password |
+| `DB_NAME` | `app` | Database name |
+
+---
+
+## Docker & Docker Compose Overview
+
+### What is Docker?
+
+Docker is a platform for creating, distributing, and running applications inside containers. A container is an isolated environment containing everything an application needs to run, including libraries, dependencies, configurations, and necessary files.
+
+### Image vs Container
+
+An **image** is a ready-made template containing everything needed to run an application. A **container** is a running instance of that image. From a single image, multiple independent containers can be created.
+
+### Dockerfile
+
+A Dockerfile defines the instructions to build a Docker image, specifying the base image, copying project files, installing dependencies, setting environment variables, and defining the startup command.
+
+### Docker Compose
+
+Docker Compose manages multi-container applications via a single `docker-compose.yml` file. It handles networking, port mapping, volumes, and environment variables, allowing the entire infrastructure to start with one command.
+
+## References
+
+* Docker Documentation: https://docs.docker.com/
 * Docker Hub: https://hub.docker.com/
-* Documentação Oficial do Docker Compose: https://docs.docker.com/compose/
+* Docker Compose Documentation: https://docs.docker.com/compose/
