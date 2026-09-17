@@ -79,6 +79,115 @@ Na prática, um único comando consegue subir toda a infraestrutura necessária 
 
 Atualmente, Docker e Docker Compose são ferramentas amplamente utilizadas no desenvolvimento de software, principalmente em aplicações web, microsserviços, integração contínua (CI/CD) e ambientes de testes. Elas ajudam a aumentar a produtividade, simplificar a implantação de aplicações e garantir maior consistência entre os diferentes ambientes de desenvolvimento, homologação e produção.
 
+## Tratamento de Erros no Docker
+
+Um dos problemas mais comuns ao utilizar Docker em produção é a falta de tratamento adequado de erros. Muitas vezes, erros são ignorados silenciosamente, causando comportamentos inesperados difíceis de diagnosticar.
+
+O diretório [`example/`](example/) contém um projeto completo demonstrando as boas práticas descritas abaixo.
+
+### Problemas Comuns (Anti-Padrões)
+
+| Anti-Padrão | Consequência |
+|---|---|
+| Executar como root no container | Se o processo for comprometido, o atacante tem acesso total ao host |
+| Não usar `HEALTHCHECK` | Docker não sabe se a aplicação travou; o container aparece como "running" mesmo quebrado |
+| `depends_on` sem `condition: service_healthy` | A aplicação inicia antes do banco de dados estar pronto para aceitar conexões |
+| Não usar init process (tini/dumb-init) | Sinais como SIGTERM não são encaminhados; container demora 10s para parar (timeout) |
+| `restart: always` sem limite | Container com bug entra em loop infinito de reinicialização |
+| Entrypoint sem `set -eu` | Comandos que falham são ignorados silenciosamente |
+| Não validar variáveis de ambiente | Aplicação inicia com configuração incompleta e falha de forma obscura |
+| Não configurar logs | Logs crescem indefinidamente até encher o disco |
+
+### Boas Práticas Demonstradas no Exemplo
+
+#### Dockerfile (`example/Dockerfile`)
+
+```dockerfile
+# tini como PID 1 para encaminhamento correto de sinais
+RUN apk add --no-cache tini netcat-openbsd \
+    || { echo "ERROR: failed to install runtime dependencies"; exit 1; }
+
+# Usuário não-root para segurança
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+USER appuser
+
+# Health check integrado na imagem
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["node", "healthcheck.js"]
+
+# tini + entrypoint com validação
+ENTRYPOINT ["tini", "--", "entrypoint.sh"]
+CMD ["node", "server.js"]
+```
+
+#### Entrypoint (`example/entrypoint.sh`)
+
+```sh
+#!/bin/sh
+set -eu  # Sair em qualquer erro; tratar variáveis indefinidas como erro
+
+# Validar variáveis obrigatórias ANTES de iniciar
+validate_env() { ... }
+
+# Aguardar serviço dependente com retries e backoff
+wait_for_service() { ... }
+
+# exec substitui o processo shell pelo da aplicação,
+# garantindo que sinais (SIGTERM, SIGINT) sejam entregues diretamente
+exec "$@"
+```
+
+#### Docker Compose (`example/docker-compose.yml`)
+
+```yaml
+services:
+  app:
+    depends_on:
+      database:
+        condition: service_healthy  # Aguardar MySQL estar PRONTO, não apenas iniciado
+    restart: on-failure:5           # Máximo 5 reinicializações (evita loop infinito)
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"             # Limitar tamanho dos logs
+        max-file: "3"
+
+  database:
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 10s
+      start_period: 30s            # Tempo para inicialização do MySQL
+      retries: 5
+```
+
+#### Aplicação (`example/app/server.js`)
+
+```javascript
+// Capturar exceções não tratadas em vez de ignorá-las
+process.on("uncaughtException", (err) => {
+  console.error("Uncaught exception:", err.stack || err.message);
+  process.exit(1);
+});
+
+// Shutdown graceful: fechar conexões antes de sair
+function gracefulShutdown(signal) {
+  server.close(async () => {
+    await pool.end();
+    process.exit(0);
+  });
+}
+process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
+```
+
+### Como Executar o Exemplo
+
+```bash
+cd example
+docker compose up --build
+```
+
+A aplicação estará disponível em `http://localhost:3000` e o health check em `http://localhost:3000/health`.
+
 ## Referências
 
 * Documentação Oficial do Docker: https://docs.docker.com/
